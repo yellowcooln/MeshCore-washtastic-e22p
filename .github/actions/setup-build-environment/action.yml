@@ -1,4 +1,5 @@
 name: Setup Build Environment
+description: Install Python and PlatformIO, configure caching, and resolve the build version.
 runs:
   using: "composite"
   steps:

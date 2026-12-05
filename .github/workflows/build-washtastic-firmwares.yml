@@ -1,0 +1,56 @@
+name: Build Custom Firmwares
+
+# Keep the registered filename so this workflow can be dispatched on the
+# version branch. One custom matrix, no release/push/PR side effects.
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "ready, washtastic, rak4631, or comma-separated target keys"
+        type: string
+        required: true
+        default: ready
+
+permissions:
+  contents: read
+
+concurrency:
+  group: custom-firmwares-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact selected source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-build-environment
+
+      - name: Test custom hardware, routing, and packager
+        run: python3 -m unittest discover -s scripts/tests -v
+
+      - name: Run upstream and BatteryInfo native tests
+        run: |
+          pio test -e native
+          pio test -e native_kiss_modem
+
+      - name: Build and validate selected firmware
+        # Input is passed as a quoted environment value, never shell source;
+        # the Python matrix rejects unknown/deferred targets before building.
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: python3 scripts/build_custom_firmwares.py --targets "$TARGETS" --output "$RUNNER_TEMP/custom-firmwares"
+
+      - name: Upload checked firmware and provenance
+        uses: actions/upload-artifact@v7
+        with:
+          name: meshcore-custom-${{ github.run_id }}
+          path: ${{ runner.temp }}/custom-firmwares/
+          if-no-files-found: error
+          retention-days: 7

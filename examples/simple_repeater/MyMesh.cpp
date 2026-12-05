@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <helpers/UTF8Helpers.h>
+#ifdef ENABLE_BATTERY_INFO_ADVERT
+#include <Utils.h>
+#include <helpers/BatteryInfoAdvert.h>
+#endif
 
 /* ------------------------------ Config -------------------------------- */
 
@@ -510,6 +514,82 @@ mesh::Packet *MyMesh::createSelfAdvert() {
 
   return createAdvert(self_id, app_data, app_data_len);
 }
+
+#ifdef ENABLE_BATTERY_INFO_ADVERT
+static const char kBatteryInfoChannelSecretHex[] = BATTERY_INFO_CHANNEL_SECRET_HEX;
+
+void MyMesh::initBatteryInfoChannel() {
+  if (batteryinfo_channel_ready) {
+    return;
+  }
+
+  memset(&batteryinfo_channel, 0, sizeof(batteryinfo_channel));
+  if (!mesh::Utils::fromHex(batteryinfo_channel.secret, 16, kBatteryInfoChannelSecretHex)) {
+    MESH_DEBUG_PRINTLN("batteryinfo: invalid channel secret");
+    return;
+  }
+
+  mesh::Utils::sha256(batteryinfo_channel.hash, sizeof(batteryinfo_channel.hash), batteryinfo_channel.secret, 16);
+  batteryinfo_channel_ready = true;
+}
+
+int MyMesh::maxBatteryInfoBodyLen() const {
+  const int prefix_len = (int)strlen(_prefs.node_name) + 2; // "<name>: "
+  int max_body = MAX_PACKET_PAYLOAD - CIPHER_BLOCK_SIZE - 5 - prefix_len;
+  if (max_body < 0) {
+    max_body = 0;
+  }
+  return max_body;
+}
+
+bool MyMesh::sendBatteryInfoGroupText(const char* body, size_t body_len, int delay_millis) {
+  if (!batteryinfo_channel_ready) {
+    return false;
+  }
+
+  const int max_body = maxBatteryInfoBodyLen();
+  if (max_body <= 0) {
+    return false;
+  }
+  if (body_len > (size_t)max_body) {
+    return false;  // Never truncate a reading or its units.
+  }
+
+  uint8_t temp[MAX_PACKET_PAYLOAD];
+  uint32_t timestamp = getRTCClock()->getCurrentTimeUnique();
+  memcpy(temp, &timestamp, 4);
+  temp[4] = 0; // TXT_TYPE_PLAIN
+
+  const size_t name_len = strlen(_prefs.node_name);
+  size_t offset = 5;
+  memcpy(&temp[offset], _prefs.node_name, name_len);
+  offset += name_len;
+  temp[offset++] = ':';
+  temp[offset++] = ' ';
+
+  memcpy(&temp[offset], body, body_len);
+  temp[offset + body_len] = 0; // null terminator (not counted)
+
+  const size_t data_len = offset + body_len;
+  mesh::Packet* pkt = createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, batteryinfo_channel, temp, data_len);
+  if (pkt) {
+    sendFlood(pkt, delay_millis, _prefs.path_hash_mode + 1);
+    return true;
+  }
+  return false;
+}
+
+void MyMesh::sendBatteryInfoAdvert(int delay_millis) {
+  initBatteryInfoChannel();
+  if (!batteryinfo_channel_ready || maxBatteryInfoBodyLen() <= 0) {
+    return;
+  }
+
+  char body[128];
+  formatBatteryInfoReport(body, sizeof(body), board.getBattMilliVolts(), board.getMCUTemperature());
+  sendBatteryInfoGroupText(body, strlen(body), delay_millis);
+}
+#endif
 
 File MyMesh::openAppend(const char *fname) {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -1171,6 +1251,9 @@ void MyMesh::sendSelfAdvertisement(int delay_millis, bool flood) {
   if (pkt) {
     if (flood) {
       sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);
+#ifdef ENABLE_BATTERY_INFO_ADVERT
+      sendBatteryInfoAdvert(delay_millis);
+#endif
     } else {
       sendZeroHop(pkt, delay_millis);
     }
@@ -1432,7 +1515,12 @@ void MyMesh::loop() {
   if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {
     mesh::Packet *pkt = createSelfAdvert();
     uint32_t delay_millis = 0;
-    if (pkt) sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);
+    if (pkt) {
+      sendFloodScoped(default_scope, pkt, delay_millis, _prefs.path_hash_mode + 1);
+#ifdef ENABLE_BATTERY_INFO_ADVERT
+      sendBatteryInfoAdvert(delay_millis);
+#endif
+    }
 
     updateFloodAdvertTimer(); // schedule next flood advert
     updateAdvertTimer();      // also schedule local advert (so they don't overlap)

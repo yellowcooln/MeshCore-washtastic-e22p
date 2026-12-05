@@ -1,3 +1,10 @@
+## Custom v1.19.0 firmware
+
+This version branch holds the consolidated Washtastic and RAK4631 BatteryInfo
+build matrix. Photon nRF and RAK 1W power-saving builds are deferred until the
+upstream PowerSaving-v19 base is available. See [custom firmware builds and
+flashing](docs/custom-firmwares.md) for targets, one-command builds, and limits.
+
 ## About MeshCore
 
 MeshCore is a lightweight, portable C++ library that enables multi-hop packet routing for embedded projects using LoRa and other packet radios. It is designed for developers who want to create resilient, decentralized communication networks that work without the internet.

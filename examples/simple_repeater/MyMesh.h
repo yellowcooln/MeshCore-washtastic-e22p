@@ -105,6 +105,14 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   NeighbourInfo neighbours[MAX_NEIGHBOURS];
 #endif
   CayenneLPP telemetry;
+#ifdef ENABLE_BATTERY_INFO_ADVERT
+  mesh::GroupChannel batteryinfo_channel{};
+  bool batteryinfo_channel_ready = false;
+  void initBatteryInfoChannel();
+  void sendBatteryInfoAdvert(int delay_millis = 0);
+  bool sendBatteryInfoGroupText(const char* body, size_t body_len, int delay_millis);
+  int maxBatteryInfoBodyLen() const;
+#endif
   unsigned long set_radio_at, revert_radio_at;
   float pending_freq;
   float pending_bw;
