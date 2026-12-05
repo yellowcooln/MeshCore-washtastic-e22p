@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +18,15 @@ class CustomEnvironmentTests(unittest.TestCase):
         result = subprocess.run(["pio", "project", "config", "--json-output"], cwd=ROOT,
                                 check=True, capture_output=True, text=True)
         cls.config = {name: dict(options) for name, options in json.loads(result.stdout)}
+
+    def test_batteryinfo_channel_definition_matches_the_previous_target(self):
+        # Fingerprint of the exact prior target flag; no old branches needed
+        # at test time, and assertion failures do not print the channel key.
+        expected = "dc7a9030fc8bdc6bfc9057ab6867b3e436fc8ea0e9a99bba0e00b7002473964a"
+        flags = self.config["env:RAK_4631_batteryinfo_repeater"]["build_flags"]
+        matches = [line.strip() for line in flags if "-D BATTERY_INFO_CHANNEL_SECRET_HEX=" in line]
+        self.assertTrue(len(matches) == 1, "BatteryInfo channel definition must be present exactly once")
+        self.assertTrue(hashlib.sha256(matches[0].encode()).hexdigest() == expected, "BatteryInfo channel identity must not change during the port")
 
     def test_custom_targets_are_separate_and_capabilities_do_not_leak(self):
         for name in WASHTASTIC:
